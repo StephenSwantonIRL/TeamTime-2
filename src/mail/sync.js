@@ -6,6 +6,7 @@ import { createImapProvider } from './providers/imap.js';
 import { createMockProvider, exampleInvitations, MOCK_ORGANIZER } from './providers/mock.js';
 
 const MAX_PAGES_PER_POLL = 12;
+const BACKLOG_DELAY_MS = 1_000;
 const knownFailures = new Set(['connection', 'cursor_expired', 'read_failed', 'import_failed']);
 
 export function configureMailbox(config) {
@@ -63,6 +64,7 @@ export async function synchronizeMailbox({
     if (page.historyGap) report('history_gap');
     if (!page.hasMore) return;
   }
+  return !shouldStop();
 }
 
 function reportSync(type, value) {
@@ -79,6 +81,7 @@ function reportSync(type, value) {
 
 export function startMailboxPoller(config, store) {
   const mailbox = configureMailbox(config);
+  let initialSyncPending = true;
   let stopped = false;
   let timer;
   let running;
@@ -86,14 +89,18 @@ export function startMailboxPoller(config, store) {
   function poll() {
     running = synchronizeMailbox({
       ...mailbox, store, providerId: config.providerId, shouldStop: () => stopped, report: reportSync,
-    }).catch(() => reportSync('failure', 'sync_state_unavailable')).finally(() => {
-      if (!stopped) timer = setTimeout(poll, config.intervalMs);
+    }).catch(() => reportSync('failure', 'sync_state_unavailable')).then((hasBacklog) => {
+      if (!hasBacklog) initialSyncPending = false;
+      if (!stopped) timer = setTimeout(poll, hasBacklog ? BACKLOG_DELAY_MS : config.intervalMs);
     });
   }
   poll();
-  return async function stop() {
-    stopped = true;
-    clearTimeout(timer);
-    try { await running; } finally { await mailbox.provider.close(); }
+  return {
+    isInitialSyncPending: () => initialSyncPending,
+    async stop() {
+      stopped = true;
+      clearTimeout(timer);
+      try { await running; } finally { await mailbox.provider.close(); }
+    },
   };
 }

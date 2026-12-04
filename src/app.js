@@ -24,7 +24,7 @@ function rateLimit(maximum) {
   };
 }
 
-export function createApp({ store, demo = false, trustProxyHops = 0, clock = Date.now, invitationService }) {
+export function createApp({ store, demo = false, trustProxyHops = 0, clock = Date.now, invitationService, calendarSyncing }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', trustProxyHops);
@@ -38,7 +38,7 @@ export function createApp({ store, demo = false, trustProxyHops = 0, clock = Dat
     next();
   });
   app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
-  app.use('/api', rateLimit(120), bookingApi({ store, demo, clock, invitationService, bookingLimit: rateLimit(12) }));
+  app.use('/api', rateLimit(120), bookingApi({ store, demo, clock, invitationService, calendarSyncing, bookingLimit: rateLimit(12) }));
   app.use('/api', (_req, res) => res.status(404).json({ code: 'not_found', message: 'Resource not found.' }));
   app.use(express.static(publicDirectory));
   app.use(publicError);

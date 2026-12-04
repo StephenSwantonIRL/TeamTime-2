@@ -9,6 +9,7 @@ import { createPowerAutomateService } from './invitations/power-automate.js';
 import { startMailboxPoller } from './mail/sync.js';
 
 let client;
+let poller;
 let startupStep = 'configuration';
 try {
   const config = serverConfig();
@@ -27,16 +28,18 @@ try {
     if (config.mail) mailStore = createMailStore(client, connection.db);
   }
 
+  if (mailStore) poller = startMailboxPoller(config.mail, mailStore);
   startupStep = 'server listener';
-  const server = createApp({ store, ...config, invitationService }).listen(config.port, config.host);
+  const server = createApp({
+    store, ...config, invitationService, calendarSyncing: poller?.isInitialSyncPending,
+  }).listen(config.port, config.host);
   await once(server, 'listening');
   const displayHost = config.host === '::1' ? '[::1]' : config.host;
   console.log(`TeamTime ${config.demo ? 'demo' : 'MongoDB mode'} listening at http://${displayHost}:${config.port}`);
-  const stopPoller = mailStore ? startMailboxPoller(config.mail, mailStore) : undefined;
 
   function shutdown() {
     server.close(async () => {
-      try { await stopPoller?.(); } finally { await client?.close(); }
+      try { await poller?.stop(); } finally { await client?.close(); }
     });
   }
   process.once('SIGTERM', shutdown);
@@ -49,6 +52,6 @@ try {
     'server listener': error.code === 'EADDRINUSE' ? 'The configured port is in use.' : 'Check the configured host and port.',
   };
   console.error(`TeamTime could not start (${startupStep}). ${details[startupStep]}`);
-  await client?.close();
+  try { await poller?.stop(); } finally { await client?.close(); }
   process.exitCode = 1;
 }

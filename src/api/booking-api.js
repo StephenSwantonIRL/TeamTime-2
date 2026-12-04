@@ -63,9 +63,15 @@ function publicBooking(reservation) {
   };
 }
 
-export function bookingApi({ store, demo, clock, invitationService, bookingLimit }) {
+export function bookingApi({ store, demo, clock, invitationService, calendarSyncing, bookingLimit }) {
   const router = express.Router();
   const json = express.json({ limit: '4kb', inflate: false });
+  function waitForCalendar(_req, res, next) {
+    if (!calendarSyncing?.()) return next();
+    return res.set('Retry-After', '2').status(503).json({
+      code: 'calendar_syncing', message: 'TeamTime is refreshing availability. Please try again shortly.',
+    });
+  }
 
   router.get('/health', asyncRoute(async (_req, res) => {
     try {
@@ -76,7 +82,7 @@ export function bookingApi({ store, demo, clock, invitationService, bookingLimit
     }
   }));
 
-  router.get('/availability/dates', asyncRoute(async (_req, res) => {
+  router.get('/availability/dates', waitForCalendar, asyncRoute(async (_req, res) => {
     const nowMs = clock();
     const { from, until } = getBookingPeriod(nowMs);
     const snapshot = await store.getSnapshot(from, until);
@@ -88,7 +94,7 @@ export function bookingApi({ store, demo, clock, invitationService, bookingLimit
     res.json({ dates, from, until, timezone: BOOKING_TIME_ZONE, demo, invitationsEnabled: Boolean(invitationService) });
   }));
 
-  router.get('/availability/slots', asyncRoute(async (req, res) => {
+  router.get('/availability/slots', waitForCalendar, asyncRoute(async (req, res) => {
     const nowMs = clock();
     const { date } = req.query;
     const { from, until } = getBookingPeriod(nowMs);
@@ -102,7 +108,7 @@ export function bookingApi({ store, demo, clock, invitationService, bookingLimit
     })) });
   }));
 
-  router.post('/bookings', bookingLimit, json, asyncRoute(async (req, res) => {
+  router.post('/bookings', waitForCalendar, bookingLimit, json, asyncRoute(async (req, res) => {
     const { command, contact } = parseBooking(req);
     const { from, until } = getBookingPeriod(clock());
     // Replays can still recover an earlier reservation after the display horizon advances.

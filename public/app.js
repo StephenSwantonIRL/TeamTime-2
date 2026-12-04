@@ -32,10 +32,16 @@ class ApiError extends Error {
 }
 
 async function request(path, options) {
-  const response = await fetch(`/api${path}`, options);
-  const body = await response.json().catch(() => null);
-  if (!response.ok || !body) throw new ApiError(response.status, body);
-  return body;
+  for (let retries = 0; ; retries++) {
+    const response = await fetch(`/api${path}`, options);
+    const body = await response.json().catch(() => null);
+    if (response.status === 503 && body?.code === 'calendar_syncing' && retries < 15) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      continue;
+    }
+    if (!response.ok || !body) throw new ApiError(response.status, body);
+    return body;
+  }
 }
 
 function showView(view, focus = true) {
@@ -199,8 +205,8 @@ async function loadCalendar(preferredDate) {
     renderCalendar();
     message('calendar-message', calendar.dates.length === 0 ? 'There are no appointment dates available right now.' : '');
     if (date) await loadSlots(date);
-  } catch {
-    message('calendar-message', 'We couldn’t load the calendar. Please try again.');
+  } catch (error) {
+    message('calendar-message', error.code === 'calendar_syncing' ? error.message : 'We couldn’t load the calendar. Please try again.');
     show('retry-calendar');
   }
 }
@@ -279,7 +285,7 @@ element('booking-form').addEventListener('submit', async (event) => {
         }),
       });
     } catch (error) {
-      if (error instanceof ApiError && error.status < 500 && error.code) throw error;
+      if (error instanceof ApiError && error.code && (error.status < 500 || error.code === 'calendar_syncing')) throw error;
       checkingReservation = true;
       booking = await statusLookup(credentials).catch(() => null);
       if (!booking) throw new Error('We couldn’t verify the reservation. Select Confirm booking again to check the same request.');

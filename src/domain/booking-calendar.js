@@ -1,7 +1,7 @@
 import { getBookingDay, getDublinDate } from './booking-day.js';
 import { ACTIVE_BOOKING_STATUSES, findAvailableSlots } from './scheduling.js';
 
-const BOOKING_HORIZON_DAYS = 28;
+const BOOKING_HORIZON_DAYS = 90;
 
 export function addDays(date, count) {
   const day = new Date(`${date}T00:00:00Z`);
